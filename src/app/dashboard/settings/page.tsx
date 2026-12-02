@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getSession, getDataCountry, isAdmin } from '@/lib/auth';
+import { getSession, setSession, getDataCountry, isAdmin } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import type { User } from '@/lib/supabase';
 import { getStoredTheme, applyTheme, ThemeMode } from '@/lib/theme';
@@ -204,9 +204,28 @@ export default function SettingsPage() {
     }
   };
 
-  const handleThemeSelect = (theme: ThemeMode) => {
+  const handleThemeSelect = async (theme: ThemeMode) => {
     setCurrentTheme(theme);
     applyTheme(theme);
+    if (user) {
+      try {
+        const updatedPermissions = {
+          ...(user.permissions || {}),
+          theme,
+        };
+        const { error } = await supabase
+          .from('users')
+          .update({ permissions: updatedPermissions })
+          .eq('id', user.id);
+        if (!error) {
+          const updatedUser: User = { ...user, permissions: updatedPermissions };
+          setUser(updatedUser);
+          setSession(updatedUser, country || updatedUser.country || 'Bahrain');
+        }
+      } catch (err) {
+        console.warn('Could not persist theme preference:', err);
+      }
+    }
   };
 
   async function handlePasswordChange(e: React.FormEvent) {

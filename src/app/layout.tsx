@@ -19,10 +19,17 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{
             __html: `
               try {
-                var theme = localStorage.getItem('app_theme') || 'light';
+                var stored = localStorage.getItem('app_theme');
+                var theme = (stored === 'dark' || stored === 'system' || stored === 'light') ? stored : 'light';
+                if (!stored) localStorage.setItem('app_theme', 'light');
                 var effective = theme === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
                 document.documentElement.setAttribute('data-theme', effective);
-                if (effective === 'dark') document.documentElement.classList.add('dark');
+                document.documentElement.style.colorScheme = effective;
+                if (effective === 'dark') {
+                  document.documentElement.classList.add('dark');
+                } else {
+                  document.documentElement.classList.remove('dark');
+                }
               } catch (e) {}
             `,
           }}

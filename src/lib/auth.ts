@@ -116,6 +116,10 @@ export function clearSession() {
   if (typeof window !== 'undefined') {
     localStorage.removeItem('dl_user');
     localStorage.removeItem('dl_country');
+    localStorage.setItem('app_theme', 'light');
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.style.colorScheme = 'light';
+    document.documentElement.classList.remove('dark');
     deleteCookie(COOKIE_USER_KEY);
     deleteCookie(COOKIE_COUNTRY_KEY);
     // Also clear any cached dashboard/task data

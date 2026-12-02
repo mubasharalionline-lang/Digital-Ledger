@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginUser, setSession, getLoginCountries, getSession } from '@/lib/auth';
+import { applyTheme, ThemeMode } from '@/lib/theme';
 import { Building2, Lock, User, ArrowRight, Loader2, Globe } from 'lucide-react';
 
 export default function LoginPage() {
@@ -19,8 +20,10 @@ export default function LoginPage() {
   useEffect(() => {
     const { user } = getSession();
     if (user) {
+      applyTheme((user.permissions?.theme as ThemeMode) || 'light');
       router.push('/dashboard');
     } else {
+      applyTheme('light');
       setCheckingSession(false);
     }
   }, [router]);
@@ -33,6 +36,7 @@ export default function LoginPage() {
     try {
       const user = await loginUser(username, password, selectedCountry);
       if (user) {
+        applyTheme((user.permissions?.theme as ThemeMode) || 'light');
         if (user.country) {
           setSession(user, user.country);
           router.push('/dashboard');
@@ -66,6 +70,7 @@ export default function LoginPage() {
     try {
       const user = await loginUser(username, password, country);
       if (user) {
+        applyTheme((user.permissions?.theme as ThemeMode) || 'light');
         setSession(user, user.country || country);
         router.push('/dashboard');
       } else {

@@ -47,6 +47,12 @@ function GoogleDriveIcon({ size = 14, style }: { size?: number; style?: React.CS
   );
 }
 
+function sortCompaniesAlphabetically<T extends { company_name?: string | null }>(list: T[]): T[] {
+  return [...list].sort((a, b) =>
+    (a.company_name || '').trim().localeCompare((b.company_name || '').trim(), undefined, { sensitivity: 'base' })
+  );
+}
+
 export default function BahrainTasks() {
   const { user: currentUser } = getSession();
   const isAdminUser = isAdmin(currentUser);
@@ -379,7 +385,7 @@ export default function BahrainTasks() {
       const age = Date.now() - parseInt(cacheTime);
       try {
         const parsed = JSON.parse(cachedData);
-        setCompanies(parsed.companies || []);
+        setCompanies(sortCompaniesAlphabetically(parsed.companies || []));
         setTasks(parsed.tasks || []);
         setTaskTypes(parsed.taskTypes || []);
         setPartners(parsed.partners || []);
@@ -404,12 +410,12 @@ export default function BahrainTasks() {
       }
 
       const compsPromise = (async () => {
-        const res = await supabase.from('companies').select('id, company_name, notes, country, cr_number, cr_link, google_drive_link, created_at').eq('country', targetCountry);
+        const res = await supabase.from('companies').select('id, company_name, notes, country, cr_number, cr_link, google_drive_link, created_at').eq('country', targetCountry).order('company_name', { ascending: true });
         if (res.error) {
           console.warn('Companies select with google_drive_link failed, falling back...', res.error);
-          const fb1 = await supabase.from('companies').select('id, company_name, notes, country, cr_number, cr_link, created_at').eq('country', targetCountry);
+          const fb1 = await supabase.from('companies').select('id, company_name, notes, country, cr_number, cr_link, created_at').eq('country', targetCountry).order('company_name', { ascending: true });
           if (fb1.error) {
-            return supabase.from('companies').select('id, company_name, notes, country, cr_number, created_at').eq('country', targetCountry);
+            return supabase.from('companies').select('id, company_name, notes, country, cr_number, created_at').eq('country', targetCountry).order('company_name', { ascending: true });
           }
           return fb1;
         }
@@ -477,6 +483,8 @@ export default function BahrainTasks() {
           ? audList.filter(a => userAuditorAccess.includes(a.id))
           : audList;
       }
+
+      filteredCompanyList = sortCompaniesAlphabetically(filteredCompanyList);
 
       setCompanies(filteredCompanyList);
       setTaskTypes(ttList);
@@ -1252,7 +1260,7 @@ export default function BahrainTasks() {
         status: 'Active',
       }).select().single();
       if (error) { alert('Error creating company: ' + error.message); setInlineCompanySaving(false); return; }
-      setCompanies(prev => [...prev, data].sort((a, b) => a.company_name.localeCompare(b.company_name)));
+      setCompanies(prev => sortCompaniesAlphabetically([...prev, data]));
       setNewTask(p => ({ ...p, company_id: data.id }));
       setShowInlineCompanyForm(false);
       setInlineCompanyForm({ name: '', tax_registration: '', industry: '', compliance_type: '' });

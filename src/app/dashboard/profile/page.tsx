@@ -78,10 +78,9 @@ export default function ProfilePage() {
           const freshUser: User = { ...u, ...dbUser };
           setUser(freshUser);
           setSession(freshUser, activeCountry);
-          if (dbUser.permissions?.theme) {
-            setCurrentTheme(dbUser.permissions.theme as ThemeMode);
-            applyTheme(dbUser.permissions.theme as ThemeMode);
-          }
+          const resolvedTheme = (dbUser.permissions?.theme as ThemeMode) || 'light';
+          setCurrentTheme(resolvedTheme);
+          applyTheme(resolvedTheme);
 
           // Load accessible auditor names if any
           const auditorIds: string[] = dbUser.permissions?.auditor_access || [];

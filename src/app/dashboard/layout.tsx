@@ -53,12 +53,17 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    initTheme();
     if (typeof window !== 'undefined') {
       localStorage.removeItem('dl_sidebar_collapsed');
     }
     const { user: u, country: c } = getSession();
-    if (!u) { router.push('/'); return; }
+    if (!u) {
+      initTheme();
+      router.push('/');
+      return;
+    }
+    // Apply user's saved theme preference, defaulting to Light Mode when unset
+    applyTheme((u.permissions?.theme as any) || 'light');
     setUser(u);
     setCountry(c || (u ? u.country : null) || null);
     loadCountries();
@@ -70,13 +75,11 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       .eq('id', u.id)
       .maybeSingle()
       .then(({ data }) => {
-        if (data && data.permissions) {
-          const updatedUser: User = { ...u, permissions: data.permissions, role: data.role || u.role };
+        if (data) {
+          const updatedUser: User = { ...u, permissions: data.permissions ?? u.permissions, role: data.role || u.role };
           setUser(updatedUser);
           setSession(updatedUser, c || updatedUser.country || 'Bahrain');
-          if (data.permissions.theme) {
-            applyTheme(data.permissions.theme as any);
-          }
+          applyTheme((updatedUser.permissions?.theme as any) || 'light');
         }
       });
 
