@@ -48,6 +48,9 @@ interface RecentTaskItem {
   description: string;
   updatedBy: string;
   timestamp: string;
+  updateType: 'description' | 'activity';
+  activityKind?: string;
+  activityText: string;
 }
 
 interface PartnerWorkloadItem {
@@ -84,6 +87,7 @@ export default function BahrainDashboard() {
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [partnerWorkloads, setPartnerWorkloads] = useState<PartnerWorkloadItem[]>([]);
   const [recentModifications, setRecentModifications] = useState<RecentTaskItem[]>([]);
+  const [activityFilter, setActivityFilter] = useState<'all' | 'description' | 'activity'>('all');
   const [loading, setLoading] = useState(true);
   const router = useRouter();
 
@@ -103,8 +107,8 @@ export default function BahrainDashboard() {
   }, []);
 
   const loadDashboard = useCallback(async () => {
-    const cacheKey = 'dashboard_data_cache_v9';
-    const cacheTimeKey = 'dashboard_data_time_v9';
+    const cacheKey = 'dashboard_data_cache_v10';
+    const cacheTimeKey = 'dashboard_data_time_v2';
     const cachedData = sessionStorage.getItem(cacheKey);
     const cacheTime = sessionStorage.getItem(cacheTimeKey);
     
@@ -137,10 +141,10 @@ export default function BahrainDashboard() {
       // Fire ALL independent queries in parallel — zero waterfalls
       const [companiesRes, usersRes, taskTypesRes, tasksRes, recentLogsRes] = await Promise.all([
         supabase.from('companies').select('id, company_name, notes, country, created_at').eq('country', taskCountry),
-        supabase.from('users').select('id, username, role, country, created_at').eq('country', taskCountry),
+        supabase.from('users').select('id, username, role, country, created_at'),
         supabase.from('task_types').select('id, name, category, jurisdiction, active, country, created_at').eq('country', taskCountry),
         supabase.from('tasks').select('id, title, company_id, assigned_to, assigned_partners, status, priority, deadline, task_type_id, task_type_ids, auditor_id, description, is_daily, country, created_at').eq('country', taskCountry).neq('is_daily', true),
-        supabase.from('status_log').select('id, task_id, status, updated_by, remarks, created_at').order('created_at', { ascending: false }).limit(50)
+        supabase.from('status_log').select('id, task_id, status, updated_by, remarks, created_at').order('created_at', { ascending: false }).limit(100)
       ]);
 
       const companyList = companiesRes.data || [];
@@ -149,7 +153,7 @@ export default function BahrainDashboard() {
       let allTasks = tasksRes.data || [];
       const generalLogs = recentLogsRes.data || [];
 
-      const countryUsers = usersList;
+      const countryUsers = usersList.filter(usr => usr.country === taskCountry);
       setActivePartners(countryUsers.filter(usr => usr.role !== 'admin' && usr.role !== 'Admin').length);
 
       // Permission filtering for non-admin users
@@ -309,6 +313,7 @@ export default function BahrainDashboard() {
 
           const userObj = usersList.find(usr => usr.id === log.updated_by || usr.username === log.updated_by);
           const cleanUpdater = resolveCleanUpdater(userObj?.username || log.updated_by, assignedNames);
+          const classified = classifyRecentLog(log.remarks, matchingTask.description);
           
           processedRecentList.push({
             id: log.id,
@@ -322,6 +327,9 @@ export default function BahrainDashboard() {
             description: matchingTask.description || '',
             updatedBy: cleanUpdater,
             timestamp: log.created_at,
+            updateType: classified.updateType,
+            activityKind: classified.activityKind,
+            activityText: classified.activityText,
           });
         }
       });
@@ -351,6 +359,7 @@ export default function BahrainDashboard() {
 
           const userObj = genLog ? usersList.find(usr => usr.id === genLog.updated_by || usr.username === genLog.updated_by) : null;
           const cleanUpdater = resolveCleanUpdater(userObj?.username || genLog?.updated_by, assignedNames);
+          const classified = classifyRecentLog(genLog?.remarks, task.description);
 
           processedRecentList.push({
             id: genLog?.id || task.id,
@@ -364,6 +373,9 @@ export default function BahrainDashboard() {
             description: task.description,
             updatedBy: cleanUpdater,
             timestamp: genLog?.created_at || task.created_at,
+            updateType: classified.updateType,
+            activityKind: classified.activityKind,
+            activityText: classified.activityText,
           });
         }
       });
@@ -1094,15 +1106,82 @@ export default function BahrainDashboard() {
               <span style={badgeStyle}>{recentModifications.length} updates</span>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, minHeight: 0, maxHeight: '580px', overflowY: 'auto', paddingRight: '4px' }}>
-              {recentModifications.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '36px 20px', color: 'var(--text-tertiary)', background: 'var(--bg-tertiary)', borderRadius: '14px', border: '1px dashed var(--border)' }}>
-                  <Clock size={32} color="var(--text-tertiary)" style={{ margin: '0 auto 8px', opacity: 0.5 }} />
-                  <div style={{ fontSize: '13.5px', fontWeight: 650 }}>No recent activity found</div>
-                  <p style={{ fontSize: '12px', margin: '4px 0 0' }}>Activity updates will appear here automatically.</p>
+            {/* Filter Pills: All | Description Updated | Activity */}
+            {recentModifications.length > 0 && (() => {
+              const descCount = recentModifications.filter(m => m.updateType === 'description').length;
+              const actCount = recentModifications.filter(m => m.updateType !== 'description').length;
+              const tabs: { key: 'all' | 'description' | 'activity'; label: string; count: number; activeBg: string; activeColor: string; activeBorder: string }[] = [
+                { key: 'all', label: 'All', count: recentModifications.length, activeBg: 'var(--bg-secondary)', activeColor: 'var(--text-primary)', activeBorder: 'var(--border)' },
+                { key: 'description', label: 'Description Updated', count: descCount, activeBg: 'rgba(37, 99, 235, 0.12)', activeColor: '#2563eb', activeBorder: 'rgba(37, 99, 235, 0.35)' },
+                { key: 'activity', label: 'Activity', count: actCount, activeBg: 'rgba(16, 185, 129, 0.12)', activeColor: '#059669', activeBorder: 'rgba(16, 185, 129, 0.35)' },
+              ];
+              return (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                  {tabs.map(tab => {
+                    const isActive = activityFilter === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setActivityFilter(tab.key)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '5px 10px',
+                          borderRadius: '8px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                          background: isActive ? tab.activeBg : 'var(--bg-tertiary)',
+                          color: isActive ? tab.activeColor : 'var(--text-secondary)',
+                          border: `1px solid ${isActive ? tab.activeBorder : 'var(--border)'}`,
+                        }}
+                      >
+                        <span>{tab.label}</span>
+                        <span style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '1px 5.5px',
+                          borderRadius: '10px',
+                          background: isActive ? 'rgba(0,0,0,0.06)' : 'var(--bg-secondary)',
+                          color: isActive ? tab.activeColor : 'var(--text-tertiary)'
+                        }}>
+                          {tab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              ) : (
-                recentModifications.map(item => {
+              );
+            })()}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, minHeight: 0, maxHeight: '580px', overflowY: 'auto', paddingRight: '4px' }}>
+              {(() => {
+                const filteredRecent = recentModifications.filter(item => {
+                  if (activityFilter === 'description') return item.updateType === 'description';
+                  if (activityFilter === 'activity') return item.updateType !== 'description';
+                  return true;
+                });
+
+                if (filteredRecent.length === 0) {
+                  return (
+                    <div style={{ textAlign: 'center', padding: '36px 20px', color: 'var(--text-tertiary)', background: 'var(--bg-tertiary)', borderRadius: '14px', border: '1px dashed var(--border)' }}>
+                      <Clock size={32} color="var(--text-tertiary)" style={{ margin: '0 auto 8px', opacity: 0.5 }} />
+                      <div style={{ fontSize: '13.5px', fontWeight: 650 }}>No matching updates found</div>
+                      <p style={{ fontSize: '12px', margin: '4px 0 0' }}>
+                        {activityFilter === 'description'
+                          ? 'No recent description updates in this list.'
+                          : activityFilter === 'activity'
+                          ? 'No recent status or assignment activities in this list.'
+                          : 'Activity updates will appear here automatically.'}
+                      </p>
+                    </div>
+                  );
+                }
+
+                return filteredRecent.map(item => {
                   const statusCol = getStatusColor(item.status);
                   const taskLabel = resolveTaskLabel(item.title, item.taskTypeName);
                   const partnerList = item.assignedTo
@@ -1111,6 +1190,13 @@ export default function BahrainDashboard() {
                   const primaryPartner = partnerList[0] || 'Unassigned';
                   const extraPartners = partnerList.length > 1 ? partnerList.length - 1 : 0;
                   const avatarColor = getAvatarColors(primaryPartner);
+                  const isDescUpdate = item.updateType !== 'activity';
+                  const spotlightAccent = isDescUpdate ? '#2563eb' : '#059669';
+                  const spotlightBorder = isDescUpdate ? 'rgba(37, 99, 235, 0.22)' : 'rgba(16, 185, 129, 0.24)';
+                  const badgeBg = isDescUpdate ? 'rgba(37, 99, 235, 0.12)' : 'rgba(16, 185, 129, 0.12)';
+                  const badgeText = isDescUpdate ? 'Description Updated' : `Activity${item.activityKind && item.activityKind !== 'Activity' ? ` • ${item.activityKind}` : ''}`;
+                  const mainText = (item.activityText || '').trim() || (item.description || '').trim();
+                  const showSecondaryDesc = !isDescUpdate && item.description && item.description.trim().length > 0 && item.description.trim() !== mainText;
 
                   return (
                     <div
@@ -1133,7 +1219,7 @@ export default function BahrainDashboard() {
                       onMouseEnter={e => {
                         e.currentTarget.style.transform = 'translateY(-1px)';
                         e.currentTarget.style.boxShadow = '0 6px 14px -3px rgba(0,0,0,0.05)';
-                        e.currentTarget.style.borderColor = 'var(--accent)';
+                        e.currentTarget.style.borderColor = spotlightAccent;
                       }}
                       onMouseLeave={e => {
                         e.currentTarget.style.transform = 'none';
@@ -1196,11 +1282,11 @@ export default function BahrainDashboard() {
                         </div>
                       </div>
 
-                      {/* ─── Hero Spotlight: Task Description / Remark Update ─── */}
+                      {/* ─── Hero Spotlight: Clear Badge Distinguishing Description Update vs Activity ─── */}
                       <div style={{
                         background: 'var(--bg-secondary)',
-                        border: '1px solid rgba(37, 99, 235, 0.18)',
-                        borderLeft: '4.5px solid var(--accent, #2563eb)',
+                        border: `1px solid ${spotlightBorder}`,
+                        borderLeft: `4.5px solid ${spotlightAccent}`,
                         borderRadius: '9px',
                         padding: '10px 13px',
                         display: 'flex',
@@ -1208,19 +1294,22 @@ export default function BahrainDashboard() {
                         gap: '6px',
                         boxShadow: '0 2px 6px rgba(0, 0, 0, 0.02)'
                       }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                           <span style={{
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '5px',
                             fontSize: '10.5px',
                             fontWeight: 800,
-                            color: 'var(--accent, #2563eb)',
+                            color: spotlightAccent,
+                            background: badgeBg,
+                            padding: '2px 8px',
+                            borderRadius: '6px',
                             textTransform: 'uppercase',
                             letterSpacing: '0.04em'
                           }}>
-                            <MessageSquareText size={12.5} />
-                            Task Remark & Description
+                            {isDescUpdate ? <MessageSquareText size={12} /> : <Activity size={12} />}
+                            {badgeText}
                           </span>
                           {item.updatedBy && item.updatedBy !== 'Partner' && (
                             <span style={{ fontSize: '10.5px', color: 'var(--text-secondary)', fontWeight: 600 }}>
@@ -1237,14 +1326,26 @@ export default function BahrainDashboard() {
                           wordBreak: 'break-word',
                           whiteSpace: 'pre-wrap'
                         }}>
-                          {item.description && item.description.trim().length > 0 ? (
-                            <>&ldquo;{item.description}&rdquo;</>
+                          {mainText ? (
+                            isDescUpdate ? <>&ldquo;{mainText}&rdquo;</> : mainText
                           ) : (
                             <span style={{ color: 'var(--text-tertiary)', fontStyle: 'italic', fontWeight: 500, fontSize: '12px' }}>
-                              No update description provided
+                              No update details provided
                             </span>
                           )}
                         </div>
+
+                        {showSecondaryDesc && (
+                          <div style={{
+                            fontSize: '11.5px',
+                            color: 'var(--text-secondary)',
+                            paddingTop: '4px',
+                            borderTop: '1px dashed var(--border)',
+                            wordBreak: 'break-word'
+                          }}>
+                            <strong style={{ fontWeight: 650 }}>Task description:</strong> &ldquo;{item.description}&rdquo;
+                          </div>
+                        )}
                       </div>
 
                       {/* Bottom Metadata: Task Type Pill & Assigned Partner */}
@@ -1304,8 +1405,8 @@ export default function BahrainDashboard() {
                       </div>
                     </div>
                   );
-                })
-              )}
+                });
+              })()}
             </div>
           </div>
 
@@ -1316,6 +1417,58 @@ export default function BahrainDashboard() {
 }
 
 // ─── Helpers for Recent Activity ───
+function classifyRecentLog(
+  remarks?: string | null,
+  taskDescription?: string | null
+): { updateType: 'description' | 'activity'; activityKind: string; activityText: string } {
+  const raw = (remarks || '').trim();
+  const desc = (taskDescription || '').trim();
+
+  if (raw) {
+    const parts = raw.split('|').map(p => p.trim()).filter(Boolean);
+    const descPart = parts.find(p => /^description updated(\s+to)?:/i.test(p) || p.toLowerCase().includes('description updated'));
+
+    if (descPart) {
+      const extractedDesc = descPart
+        .replace(/^description updated(\s+to)?:\s*/i, '')
+        .trim();
+      const otherParts = parts.filter(p => p !== descPart);
+      const displayDesc = extractedDesc || desc;
+      const activityText = otherParts.length > 0
+        ? (displayDesc ? `${displayDesc}\n(${otherParts.join(' • ')})` : otherParts.join(' • '))
+        : (displayDesc || 'Description updated');
+
+      return {
+        updateType: 'description',
+        activityKind: 'Description Update',
+        activityText,
+      };
+    }
+
+    const lower = raw.toLowerCase();
+    let activityKind = 'Activity';
+    if (lower.startsWith('task assigned') || lower.includes('assignment updated')) {
+      activityKind = 'Assignment';
+    } else if (lower.includes('→') || lower.includes('status updated') || lower.includes('status unchanged')) {
+      activityKind = 'Status Update';
+    } else if (lower === 'task created') {
+      activityKind = 'New Task';
+    }
+
+    return {
+      updateType: 'activity',
+      activityKind,
+      activityText: raw,
+    };
+  }
+
+  return {
+    updateType: 'description',
+    activityKind: 'Description Note',
+    activityText: desc || 'Task description added',
+  };
+}
+
 function resolveTaskLabel(title?: string, taskTypeName?: string): string {
   const t = (title || '').trim();
   const tt = (taskTypeName || '').trim();
